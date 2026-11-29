@@ -48,7 +48,7 @@ jobs:
   integrity:
     needs: release_admission
     if: ${{ needs.release_admission.outputs.published == 'true' }}
-    uses: jiying2007/codex-safe-core/.github/workflows/consumer-release-integrity.yml@356f1d6871a58ff5c419d67d8c939a8c17e3a1db
+    uses: jiying2007/codex-safe-core/.github/workflows/consumer-release-integrity.yml@d5912e79a972406125d5f8b7196b2f25bcfca4b4
     with:
       expected_sha: ${{ github.event.workflow_run.head_sha }}
       product: codex-review-safe
