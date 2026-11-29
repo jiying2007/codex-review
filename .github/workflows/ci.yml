@@ -196,12 +196,12 @@ jobs:
 
   family-release-guard:
     if: github.event_name == 'pull_request'
-    uses: jiying2007/codex-safe-core/.github/workflows/family-release-guard.yml@356f1d6871a58ff5c419d67d8c939a8c17e3a1db
+    uses: jiying2007/codex-safe-core/.github/workflows/family-release-guard.yml@d5912e79a972406125d5f8b7196b2f25bcfca4b4
     secrets:
       CODEX_SAFE_FAMILY_READ_TOKEN: ${{ secrets.CODEX_SAFE_FAMILY_READ_TOKEN }}
     with:
       product: codex-review-safe
-      expected_core_sha: 356f1d6871a58ff5c419d67d8c939a8c17e3a1db
+      expected_core_sha: d5912e79a972406125d5f8b7196b2f25bcfca4b4
 
   ci-gate:
     name: CI Gate

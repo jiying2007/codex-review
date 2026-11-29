@@ -1,9 +1,9 @@
 {
   "productContractVersion": 2,
   "productId": "codex-review-safe",
-  "productVersion": "4.8.20",
-  "safeCoreVersion": "4.18.16",
-  "safeCoreCommit": "356f1d6871a58ff5c419d67d8c939a8c17e3a1db",
+  "productVersion": "4.8.21",
+  "safeCoreVersion": "4.18.17",
+  "safeCoreCommit": "d5912e79a972406125d5f8b7196b2f25bcfca4b4",
   "safeCoreMajorVersion": 4,
   "safeContractVersion": 2,
   "policySchemaVersion": 4,
@@ -24,8 +24,8 @@
   "modelLineageVersion": 1,
   "modelEconomicsVersion": 1,
   "tokenCalibrationStoreVersion": 1,
-  "safeCoreRuntimeDigest": "10b8c8faeb096073620171f5ac5769264b605372a597d0af761e4d02f897953a",
-  "safeCoreGovernanceDigest": "4cf4e7f2c865bf34432be57818d07c84f893944f013ad8c974860a50a2875f61",
+  "safeCoreRuntimeDigest": "5e460dce9164dd1d54e9cdcfdbab5d911dfd788d0633539a0b70900f3553e3d7",
+  "safeCoreGovernanceDigest": "27742e6b30d15aea065b182e1e113b9fef9b12bb7634b744d1f80c81fdb73d57",
   "commitReceiptVersion": 4,
   "diagnosisReceiptVersion": 2,
   "findingClaimVersion": 1
