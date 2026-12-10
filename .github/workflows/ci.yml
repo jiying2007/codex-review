@@ -196,7 +196,7 @@ jobs:
 
   family-release-guard:
     if: github.event_name == 'pull_request'
-    uses: jiying2007/codex-safe-core/.github/workflows/family-release-guard.yml@d5912e79a972406125d5f8b7196b2f25bcfca4b4
+    uses: jiying2007/codex-safe-core/.github/workflows/family-release-guard.yml@1f7b476e3157569ebb61871ae20da4dc7a7d6e00
     secrets:
       CODEX_SAFE_FAMILY_READ_TOKEN: ${{ secrets.CODEX_SAFE_FAMILY_READ_TOKEN }}
     with:
