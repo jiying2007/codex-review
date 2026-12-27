@@ -166,11 +166,17 @@ assert.match(marketplace,/--pattern CONSUMER_CI_RECEIPT\.json/);
 assert.match(marketplace,/sha256sum -c SHA256SUMS/);
 assert.match(marketplace,/gh attestation verify .* -R "\$GITHUB_REPOSITORY"/);
 assert.match(marketplace,/node node_modules\/@vscode\/vsce\/vsce publish --packagePath/);
-const releasedGovernanceCore = '1f7b476e3157569ebb61871ae20da4dc7a7d6e00';
 for (const [caller, workflow] of [['release-integrity', 'consumer-release-integrity'], ['marketplace', 'distribution-receipt']]) {
   const source = fs.readFileSync(path.join(root, '.github', 'workflows', caller + '.yml'), 'utf8');
-  assert.ok(source.includes('jiying2007/codex-safe-core/.github/workflows/' + workflow + '.yml@' + releasedGovernanceCore), workflow);
+  assert.ok(source.includes('./.github/workflows/' + workflow + '.yml'), workflow);
+  const local = fs.readFileSync(path.join(root, '.github', 'workflows', workflow + '.yml'), 'utf8');
+  assert.match(local, /gh release verify-asset/);
 }
+const releaseWorkflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+assert.match(releaseWorkflow, /\n  workflow_dispatch:\n/);
+assert.doesNotMatch(releaseWorkflow, /\n  push:/);
+assert.match(releaseWorkflow, /github\.ref == 'refs\/heads\/main'/);
+assert.match(releaseWorkflow, /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
 const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
 const coreCheckout = fs.readFileSync(path.join(root, '.github', 'actions', 'checkout-core', 'action.yml'), 'utf8');
 assert.match(ci, /uses: \.\/\.github\/actions\/checkout-core/);

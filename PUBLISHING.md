@@ -28,7 +28,7 @@ The repository release path is intentionally server-side and auditable, with the
 2. `.github/workflows/prepare-release.yml` deterministically updates only `package.json`, `package-lock.json`, `product-contract.json`, and `CHANGELOG.md`, then commits those release metadata files to that release branch;
 3. open the release branch as a PR to `main` and require the normal CI, dependency, family-governance and family-release gates;
 4. merge the release PR only after all gates pass;
-5. the `main` push runs `.github/workflows/release.yml`, which re-runs release Extension Host gates, packages the VSIX, generates SBOM/checksums, creates provenance attestations, and creates the immutable tag and GitHub Release;
+5. run **Release** manually on `main` to run the release Extension Host gates, package the VSIX, generate SBOM/checksums and provenance, and create the immutable tag and GitHub Release;
 6. after the immutable GitHub Release exists, run `.github/workflows/marketplace.yml` independently with `workflow_dispatch` and the exact release tag; it downloads the exact immutable GitHub Release VSIX, verifies checksum, attestation and package boundary, then publishes that exact binary to VS Code Marketplace;
 7. `.github/workflows/release-integrity.yml` verifies the completed immutable GitHub Release and every published GitHub Release asset after the Release workflow succeeds;
 8. `.github/workflows/cleanup-merged-branches.yml` removes same-repository merged PR branches only when the branch still points to the exact merged head SHA; missing branches are skipped and branches that advanced after merge are preserved.

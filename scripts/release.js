@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
 const { spawnSync } = require('child_process');
 const { isDeepStrictEqual } = require('util');
 
@@ -106,15 +105,12 @@ function releaseState() {
 function parseArgs(argv) {
   const args = [...argv];
   const command = args.shift();
-  const options = { dryRun: false, timeoutMinutes: 30 };
+  const options = { dryRun: false };
   const positional = [];
   while (args.length) {
     const value = args.shift();
     if (value === '--dry-run') options.dryRun = true;
-    else if (value === '--timeout-minutes') {
-      options.timeoutMinutes = Number(args.shift());
-      if (!Number.isFinite(options.timeoutMinutes) || options.timeoutMinutes <= 0) fail('--timeout-minutes 必须是正数');
-    } else if (value === '--help' || value === '-h') options.help = true;
+    else if (value === '--help' || value === '-h') options.help = true;
     else if (value.startsWith('-')) fail(`未知选项: ${value}`);
     else positional.push(value);
   }
@@ -124,13 +120,11 @@ function printHelp() {
   console.log(`Usage:
   npm run release:prepare -- X.Y.Z [--dry-run]
   npm run release:check -- [--dry-run]
-  npm run release:push -- [--dry-run] [--timeout-minutes 30]
+  npm run release:push -- [--dry-run]
 
 prepare  同步 package/lock/产品契约版本并把 Unreleased 迁移到版本标题，不提交
 check    校验 main、变更白名单、远端 Tag，并执行 lock/check/package 门禁
-push     重跑门禁，仅提交四个发布文件，推送 main，并核验 Actions/Tag/Release
-
-可选环境变量 CODEX_RELEASE_GITHUB_TOKEN 用于提高 GitHub API 限额。脚本永不创建或强推 Tag。`);
+push     重跑门禁，仅提交四个发布文件，推送 release/vX.Y.Z 给 PR 审查`);
 }
 function prepare(version, dryRun) {
   if (!version) fail('缺少目标版本，例如: npm run release:prepare -- 1.2.3');
@@ -175,81 +169,22 @@ function check(dryRun = false) {
   console.log(`[release] 完整门禁通过: ${path.basename(vsix)}`);
   return state;
 }
-function apiRequest(owner, repo, pathname) {
-  const token = process.env.CODEX_RELEASE_GITHUB_TOKEN;
-  return new Promise((resolve, reject) => {
-    const request = https.get({ hostname: 'api.github.com', path: `/repos/${owner}/${repo}${pathname}`, headers: {
-      Accept: 'application/vnd.github+json', 'User-Agent': 'codex-safe-local-release', 'X-GitHub-Api-Version': '2022-11-28',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    } }, response => {
-      let body = '';
-      response.setEncoding('utf8');
-      response.on('data', chunk => { body += chunk; });
-      response.on('end', () => {
-        if (response.statusCode < 200 || response.statusCode >= 300) return reject(new Error(`GitHub API ${response.statusCode}: ${body.slice(0, 300)}`));
-        try { resolve(JSON.parse(body)); } catch (error) { reject(new Error(`GitHub API 返回无效 JSON: ${error.message}`)); }
-      });
-    });
-    request.setTimeout(20000, () => request.destroy(new Error('GitHub API 请求超时')));
-    request.on('error', reject);
-  });
-}
-const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
-async function verifyPublished(state, sha, timeoutMinutes) {
-  const remote = parseGitHubRemote(git(['remote', 'get-url', 'origin']));
-  const deadline = Date.now() + timeoutMinutes * 60_000;
-  let consecutiveErrors = 0;
-  let workflowSucceeded = false;
-  console.log(`[release] 等待 Release workflow（最长 ${timeoutMinutes} 分钟）...`);
-  while (Date.now() < deadline) {
-    try {
-      const data = await apiRequest(remote.owner, remote.repo, '/actions/workflows/release.yml/runs?event=push&per_page=30');
-      const workflow = data.workflow_runs?.find(item => item.head_sha === sha);
-      consecutiveErrors = 0;
-      if (workflow?.status === 'completed') {
-        if (workflow.conclusion !== 'success') fail(`Release workflow 失败: ${workflow.html_url}`);
-        console.log(`[release] Release workflow 成功: ${workflow.html_url}`);
-        workflowSucceeded = true;
-        break;
-      }
-      console.log(`[release] workflow 状态: ${workflow ? workflow.status : '尚未出现'}`);
-    } catch (error) {
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= 3) fail(`连续 3 次查询 GitHub API 失败: ${error.message}`);
-      console.warn(`[release] GitHub API 暂时失败（${consecutiveErrors}/3）: ${error.message}`);
-    }
-    await delay(45_000);
-  }
-  if (!workflowSucceeded) fail(`等待 Release workflow 超时（${timeoutMinutes} 分钟）`);
-  const refs = git(['ls-remote', 'origin', `refs/tags/${state.tag}`, `refs/tags/${state.tag}^{}`]).split('\n').filter(Boolean);
-  const tagShas = refs.map(line => line.split(/\s+/)[0]);
-  if (!tagShas.includes(sha)) fail(`${state.tag} 未解析到发布 commit ${sha}`);
-  const release = await apiRequest(remote.owner, remote.repo, `/releases/tags/${state.tag}`);
-  if (release.draft || release.prerelease) fail(`${state.tag} Release 不是正式已发布状态`);
-  const assets = new Map((release.assets || []).map(asset => [asset.name, asset]));
-  for (const name of [`${state.pkg.name}-${state.pkg.version}.vsix`, 'SBOM.spdx.json', 'SHA256SUMS']) {
-    if (assets.get(name)?.state !== 'uploaded') fail(`Release 缺少已上传附件: ${name}`);
-  }
-  const checksumAsset = assets.get('SHA256SUMS');
-  if (!checksumAsset?.browser_download_url) fail('Release SHA256SUMS 缺少下载 URL');
-  console.log(`[release] 发布核验完成: ${release.html_url}`);
-}
-async function push(options) {
+function push(options) {
+  const state = check(options.dryRun);
+  const branch = `release/${state.tag}`;
   if (options.dryRun) {
-    const state = check(true);
-    console.log(`[release] dry-run: 将提交 ${RELEASE_FILES.join(', ')}，推送 main，并核验 ${state.tag}`);
+    console.log(`[release] dry-run: 将提交 ${RELEASE_FILES.join(', ')} 并推送 ${branch}，等待 PR 合并后手动发布`);
     return;
   }
-  const state = check(false);
+  const remote = parseGitHubRemote(git(['remote', 'get-url', 'origin']));
+  run('git', ['switch', '-c', branch]);
   git(['add', '--', ...RELEASE_FILES]);
   const staged = git(['diff', '--cached', '--name-only']).split('\n').filter(Boolean);
   if (!sameFiles(staged)) fail(`暂存区白名单校验失败: ${staged.join(', ')}`);
   run('git', ['diff', '--cached', '--check']);
-  run('git', ['commit', '-m', `chore(release): 发布 ${state.tag}`]);
-  const sha = git(['rev-parse', 'HEAD']);
-  try { run('git', ['push', 'origin', 'main']); }
-  catch (error) { fail(`本地发布 commit ${sha} 已创建，但推送失败；修复连接后重试 git push origin main。${error.message}`); }
-  await verifyPublished(state, sha, options.timeoutMinutes);
+  run('git', ['commit', '-m', `chore(release): 准备 ${state.tag}`]);
+  run('git', ['push', '--set-upstream', 'origin', branch]);
+  console.log(`[release] 通过 PR 合并到 main: https://github.com/${remote.owner}/${remote.repo}/compare/main...${branch}`);
 }
 async function main(argv = process.argv.slice(2)) {
   if (argv[0] === '--help' || argv[0] === '-h') return printHelp();
