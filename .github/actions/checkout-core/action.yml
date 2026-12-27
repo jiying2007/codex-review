@@ -1,0 +1,55 @@
+name: Checkout immutable Safe Core
+description: Admit the consumer's exact released Core and check it out using a read-only credential
+inputs:
+  read-token:
+    description: Fine-grained Contents read token for jiying2007/codex-safe-core
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Admit the pinned immutable Core release
+      id: core
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.read-token }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$GH_TOKEN" ]]; then
+          echo '::error::Configure CODEX_SAFE_FAMILY_READ_TOKEN for trusted runs. Forks cannot access private Safe Core.'
+          exit 1
+        fi
+        [[ "$(git config -f .gitmodules --get-regexp '^submodule\..*\.url$')" == 'submodule.src/codex-safe-core.url https://github.com/jiying2007/codex-safe-core.git' ]]
+        expected=$(git ls-files --stage -- src/codex-safe-core | awk '$1 == "160000" && $3 == "0" { print $2 }')
+        [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
+        test "$expected" = "$(node -p 'require("./product-contract.json").safeCoreCommit')"
+        version=$(node -p 'require("./product-contract.json").safeCoreVersion')
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        api=repos/jiying2007/codex-safe-core
+        tag="v$version"
+        release=$(gh api "$api/releases/tags/$tag" --jq 'select(.immutable == true and .draft == false and .prerelease == false) | .tag_name')
+        test "$release" = "$tag"
+        ref=$(gh api "$api/git/ref/tags/$tag" --jq '.object | [.type,.sha] | @tsv')
+        read -r kind sha <<< "$ref"
+        for attempt in 1 2 3 4; do
+          [[ "$kind" == tag ]] || break
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          ref=$(gh api "$api/git/tags/$sha" --jq '.object | [.type,.sha] | @tsv')
+          read -r kind sha <<< "$ref"
+        done
+        [[ "$kind" == commit && "$sha" == "$expected" ]]
+        printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: jiying2007/codex-safe-core
+        ref: ${{ steps.core.outputs.sha }}
+        path: src/codex-safe-core
+        token: ${{ inputs.read-token }}
+        persist-credentials: false
+    - name: Verify the private checkout matches the gitlink
+      shell: bash
+      env:
+        EXPECTED_CORE_SHA: ${{ steps.core.outputs.sha }}
+      run: |
+        set -euo pipefail
+        test "$(git -C src/codex-safe-core rev-parse HEAD)" = "$EXPECTED_CORE_SHA"
+        git submodule init -- src/codex-safe-core
