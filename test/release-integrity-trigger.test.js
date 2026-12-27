@@ -19,5 +19,5 @@ test('no-op releases do not miscompare the previous immutable tag with a new mai
   assert.match(workflow, /needs: release_admission/);
   assert.ok(workflow.includes("if: ${{ needs.release_admission.outputs.published == 'true' }}"));
   assert.ok(workflow.includes('expected_sha: ${{ github.event.workflow_run.head_sha }}'));
-  assert.match(workflow, /consumer-release-integrity\.yml@[0-9a-f]{40}/);
+  assert.match(workflow, /uses: \.\/\.github\/workflows\/consumer-release-integrity\.yml/);
 });
