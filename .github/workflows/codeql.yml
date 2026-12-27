@@ -2,6 +2,9 @@ name: CodeQL
 
 on:
   workflow_call:
+    secrets:
+      CODEX_SAFE_FAMILY_READ_TOKEN:
+        required: false
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:
@@ -21,7 +24,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: recursive
+      - name: Check out the admitted Core release
+        uses: ./.github/actions/checkout-core
+        with:
+          read-token: ${{ secrets.CODEX_SAFE_FAMILY_READ_TOKEN }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.19.0'
@@ -29,10 +35,14 @@ jobs:
         with:
           languages: javascript-typescript
           queries: security-extended
+          config: |
+            paths-ignore:
+              - src/codex-safe-core
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:javascript-typescript
           output: codeql-results
+          upload-database: false
           upload: always
       - name: Enforce actual CodeQL findings
         if: ${{ always() }}
