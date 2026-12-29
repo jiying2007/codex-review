@@ -2,9 +2,6 @@ name: CodeQL
 
 on:
   workflow_call:
-    secrets:
-      CODEX_SAFE_FAMILY_READ_TOKEN:
-        required: false
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:
@@ -26,8 +23,6 @@ jobs:
           persist-credentials: false
       - name: Check out the admitted Core release
         uses: ./.github/actions/checkout-core
-        with:
-          read-token: ${{ secrets.CODEX_SAFE_FAMILY_READ_TOKEN }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.19.0'

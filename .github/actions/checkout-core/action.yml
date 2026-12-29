@@ -1,9 +1,5 @@
 name: Checkout immutable Safe Core
-description: Admit the consumer's exact released Core and check it out using a read-only credential
-inputs:
-  read-token:
-    description: Fine-grained Contents read token for jiying2007/codex-safe-core
-    required: true
+description: Verify and check out the consumer's exact immutable public Core release
 runs:
   using: composite
   steps:
@@ -11,13 +7,9 @@ runs:
       id: core
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.read-token }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        if [[ -z "$GH_TOKEN" ]]; then
-          echo '::error::Configure CODEX_SAFE_FAMILY_READ_TOKEN for trusted runs. Forks cannot access private Safe Core.'
-          exit 1
-        fi
         [[ "$(git config -f .gitmodules --get-regexp '^submodule\..*\.url$')" == 'submodule.src/codex-safe-core.url https://github.com/jiying2007/codex-safe-core.git' ]]
         expected=$(git ls-files --stage -- src/codex-safe-core | awk '$1 == "160000" && $3 == "0" { print $2 }')
         [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
@@ -43,9 +35,8 @@ runs:
         repository: jiying2007/codex-safe-core
         ref: ${{ steps.core.outputs.sha }}
         path: src/codex-safe-core
-        token: ${{ inputs.read-token }}
         persist-credentials: false
-    - name: Verify the private checkout matches the gitlink
+    - name: Verify the checked-out commit matches the gitlink
       shell: bash
       env:
         EXPECTED_CORE_SHA: ${{ steps.core.outputs.sha }}
