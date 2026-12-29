@@ -27,7 +27,7 @@
   const coreCheckout = steps.filter(lines => lines.includes('uses: ./.github/actions/checkout-core'));
   assert.equal(coreCheckout.length, 1, 'canonical Core must be admitted and checked out exactly once');
   assert.ok(steps.indexOf(coreCheckout[0]) > steps.indexOf(action('actions/checkout')), 'Core checkout must use the checked-out consumer gitlink');
-  assert.ok(action('github/codeql-action/init').includes('- src/codex-safe-core'), 'public CodeQL analysis must omit private Core sources');
+  assert.ok(action('github/codeql-action/init').includes('- src/codex-safe-core'), 'Core is scanned in its own repository');
   assert.ok(action('actions/setup-node').includes("node-version: '24.19.0'"), 'SARIF gate must use supported Node 24.19.0');
   const analyze = action('github/codeql-action/analyze');
   assert.ok(analyze.includes('output: codeql-results'), 'analyze must produce the gated report directory');
