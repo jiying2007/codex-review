@@ -72,9 +72,16 @@ test('unreadable and stale reports cannot hide valid staged evidence from the sa
 test('patch target identity changes on same-length edits and when an absent target appears', t => {
   const { root, file } = fixture(t);
   const original = readPatchTargetState(root, 'report.sarif');
-  const times = fs.statSync(file);
-  fs.writeFileSync(file, report('modified finding'));
-  fs.utimesSync(file, times.atime, times.mtime);
+  const modified = report('modified finding');
+  const descriptor = fs.openSync(file, fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    const stat = fs.fstatSync(descriptor);
+    assert.equal(Buffer.byteLength(modified), stat.size);
+    fs.writeFileSync(descriptor, modified);
+    fs.futimesSync(descriptor, stat.atime, stat.mtime);
+  } finally {
+    fs.closeSync(descriptor);
+  }
   assert.notEqual(readPatchTargetState(root, 'report.sarif'), original);
   assert.equal(readPatchTargetState(root, 'new.txt'), null);
   fs.writeFileSync(path.join(root, 'new.txt'), '');
