@@ -152,6 +152,7 @@ function buildReviewInputMeta(snapshot, diffFingerprint, diffBytes, stagedPaths,
   return { headOid: snapshot?.headOid || '<unknown>', indexFingerprint: snapshot?.indexFingerprint || '<unknown>', diffFingerprint: diffFingerprint || '<unknown>', diffBytes: Number(diffBytes) || 0, stagedFileCount: stagedPaths.length, unstagedOverlayPaths: overlays, codexVersion: executionMeta.codexVersion || 'unknown', model: executionMeta.model || 'cli-default', policySource: executionMeta.policySource || 'head-default', policyFingerprint: executionMeta.policyFingerprint || '<none>', coverageVerdict: executionMeta.coverageVerdict || 'incomplete' };
 }
 function createReviewReceipt(review, reviewInputMeta, now = new Date()) {
+  if (review.executionMeta?.inference === 'none' || reviewInputMeta.codexVersion === 'not-run') return null;
   return validateReviewReceipt({
     schemaVersion: REVIEW_RECEIPT_SCHEMA_VERSION, kind: 'codex-review',
     subject: { type: 'git-index', headOid: reviewInputMeta.headOid, indexFingerprint: reviewInputMeta.indexFingerprint, stagedFileCount: reviewInputMeta.stagedFileCount },

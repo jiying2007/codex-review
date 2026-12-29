@@ -155,6 +155,8 @@ Review 默认使用 **Auto** Runtime。只要当前 VS Code Extension Host 中�
 
 暂存区计划预览不调用模型。
 
+纯确定性审查也可能没有模型调用。这类结果会显示实际执行状态，不计入 fresh 收敛，也不签发 Review Receipt。配置的 `sarifFiles` 每份报告都要绑定分析时的 `HEAD` 和暂存区指纹，手动导入的未绑定报告仅显示状态。修复预览会复核目标文件内容和编辑器状态，变化后需要重新生成预览。见 [语义审查与 SARIF 绑定](docs/SEMANTIC_REVIEW.md#sarif-snapshot-binding)。
+
 
 ## Evidence V2（自 4.8.17 起）
 

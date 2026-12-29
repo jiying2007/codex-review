@@ -131,6 +131,25 @@ async function run() {
   d1 = await diags(path.join(repo1, 'a.c'));
   assert.strictEqual(d1.filter(d => d.source === 'Codex Review Safe').length, 0, 'fresh Review must not publish a hypothesis without an exact changed causal anchor');
 
+  process.env.CODEX_REVIEW_IT_DELAY_MS = '600';
+  const pendingClear = vscode.commands.executeCommand('safeCodexReview.reviewFresh');
+  await wait(120);
+  await vscode.commands.executeCommand('safeCodexReview.clearReview');
+  await pendingClear;
+  delete process.env.CODEX_REVIEW_IT_DELAY_MS;
+  assert.strictEqual(await reportFor(repo1), '{}', 'clear removes the current receipt and a cancelled review cannot recreate it');
+  assert.strictEqual((await diags(path.join(repo1, 'a.c'))).filter(d => d.source === 'Codex Review Safe').length, 0);
+
+  exec('git', ['commit', '-qm', 'finish staged text fixture'], repo1);
+  fs.writeFileSync(path.join(repo1, 'fixture.bin'), Buffer.from([0, 1, 2, 3]));
+  exec('git', ['add', 'fixture.bin'], repo1);
+  const beforeBinary = fakeInvocationCount();
+  const receiptBeforeBinary = await reportFor(repo1);
+  await vscode.commands.executeCommand('safeCodexReview.reviewStaged');
+  await vscode.commands.executeCommand('safeCodexReview.reviewStaged');
+  assert.strictEqual(fakeInvocationCount(), beforeBinary, 'pure binary changes do not execute the model');
+  assert.strictEqual(await reportFor(repo1), receiptBeforeBinary, 'zero calls cannot create a review receipt');
+
   console.log(`Codex Review Safe ${pkg.version} Extension Host integration tests passed.`);
 }
 

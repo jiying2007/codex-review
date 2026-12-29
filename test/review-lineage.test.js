@@ -141,7 +141,7 @@ assert.ok(disagreement.unstableFindingIds.includes('C'));
   assert.doesNotMatch(controllerSource, /mode === 'independent'|independentReviewStaged/, 'Independent Review execution mode must be retired');
   assert.match(controllerSource, /replayWindow\.tryReplay/, 'adaptive Replay Window must govern repeated Review');
   assert.match(controllerSource, /reviewRunId = crypto\.randomUUID\(\)/, 'every fresh inference must receive a unique ReviewRunId');
-  assert.match(controllerSource, /judgmentContext: resultReplay \? 'replay' : 'blind'/, 'fresh reviewer context must be blind to prior judgments');
+  assert.match(controllerSource, /judgmentContext: resultReplay \? 'replay' : reviewRunId \? 'blind' : 'none'/, 'only a fresh model run has blind judgment context');
   assert.doesNotMatch(controllerSource, /suppressUnstableFindings/, 'fresh disagreements must not be suppressed using a previous model judgment');
 
   console.log('ReviewSubject/ReviewRun lineage and fresh convergence tests passed.');

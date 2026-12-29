@@ -45,7 +45,7 @@ const {
   runCodexPatchProposal,
   isCliCompatibilityError
 } = require('./src/codex');
-const { loadSarifFiles, importSarifFile, applyValidatedPatch } = require('./src/quality');
+const { loadSarifFiles, importSarifFile, selectSarifEvidence, readPatchTargetState, applyValidatedPatch } = require('./src/quality');
 const { collectStructuralEvidence, composeSemanticEvidence } = require('./src/semantic-evidence');
 const { createReviewCache } = require('./src/review-cache');
 const { createReplayWindow } = require('./src/replay-window');
@@ -58,7 +58,7 @@ const { computeReviewKey, canonicalJson, sha256, SEMANTIC_REVIEW_VERSION, digest
 const { REVIEW_PROMPT_CONTRACT_VERSION } = require('./src/codex-safe-core/safe-contract');
 
 const REVIEW_EVIDENCE_PROTOCOL_VERSION = 5;
-const REVIEW_SUBJECT_PROTOCOL_VERSION = 3;
+const REVIEW_SUBJECT_PROTOCOL_VERSION = 4;
 
 let outputChannel;
 let diagnosticCollection;
@@ -238,8 +238,9 @@ function fileStateToken(filePath) {
   } catch { return '<missing>'; }
 }
 
-async function pruneDiagnosticsAfterPublish(repoRoot, publishMeta, review, diagnosticUris) {
+async function pruneDiagnosticsAfterPublish(repoRoot, publishMeta, review, diagnosticUris, isCurrent) {
   const currentUnstaged = await getUnstagedPathSet(repoRoot);
+  if (!isCurrent()) return;
   const currentDirty = getDirtyOpenPathSet(repoRoot);
   for (const finding of review.findings) {
     const meta = publishMeta.get(finding);
@@ -255,7 +256,7 @@ async function pruneDiagnosticsAfterPublish(repoRoot, publishMeta, review, diagn
   }
 }
 
-async function publishDiagnostics(repoRoot, review, options, changedLineRanges, unstagedPathSet, dirtyOpenPathSet, stagedChangeMetadata, binaryPathSet, submodulePathSet) {
+async function publishDiagnostics(repoRoot, review, options, changedLineRanges, unstagedPathSet, dirtyOpenPathSet, stagedChangeMetadata, binaryPathSet, submodulePathSet, isCurrent) {
   clearDiagnosticsForRepo(repoRoot);
   const perFile = new Map();
   const publishMeta = new Map();
@@ -315,7 +316,8 @@ async function publishDiagnostics(repoRoot, review, options, changedLineRanges, 
   }
   diagnosticUrisByRepo.set(repoKey, uriSet);
   if (uriSet.size > 0) ensureFileWatcher(); else disposeFileWatcherIfUnused();
-  await pruneDiagnosticsAfterPublish(repoRoot, publishMeta, review, uriSet);
+  await pruneDiagnosticsAfterPublish(repoRoot, publishMeta, review, uriSet, isCurrent);
+  if (!isCurrent()) return publishMeta;
   if (uriSet.size === 0) disposeFileWatcherIfUnused();
   return publishMeta;
 }
@@ -453,11 +455,11 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
         }
         const changedLineRanges = parseChangedLineRanges(diff);
         const diffFingerprint = crypto.createHash('sha256').update(diff, 'utf8').digest('hex');
-        let configuredSarif = [];
-        try { configuredSarif = loadSarifFiles(repoRoot, options.sarifFiles); }
-        catch (error) { log(t('Configured SARIF evidence could not be loaded: {0}', error?.message || error)); }
-        const analyzerFindings = [...configuredSarif, ...(importedSarifByRepo.get(key) || [])];
-        const analyzerDigest = digestAnalyzerEvidence(analyzerFindings);
+        const reports = loadSarifFiles(repoRoot, options.sarifFiles, { reports: true });
+        if (importedSarifByRepo.has(key)) reports.push(importedSarifByRepo.get(key));
+        const sarif = selectSarifEvidence(reports, snapshotAfter);
+        const analyzerFindings = sarif.findings;
+        const analyzerDigest = sha256(canonicalJson({ findings: digestAnalyzerEvidence(analyzerFindings), reports: sarif.statuses }));
         const evidenceKey = structuralEvidenceKey(snapshotAfter, diffFingerprint, options.profileConfig);
         const sessionKey = buildReviewSessionKey({ headOid: snapshotAfter.headOid, policyFingerprint: options.policyFingerprint, scopeFingerprint: scope.fingerprint, profile: options.profile });
         let rawReview, reviewSubjectKey='', reviewRunId='', evidenceManifestDigest='', semanticEvidence=null, structuralEvidence=null;
@@ -483,28 +485,35 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
           replayStreak = replayDecision.replayStreak; replayAgeMs = replayDecision.replayAgeMs;
           log(`result replay: recent validated judgment reused (${replayStreak}/${replayWindow.maxConsecutiveReplays}); no model inference`);
         } else {
-          freshReason = replayDecision.reason; reviewRunId = crypto.randomUUID();
-          rawReview = await runCodexReview(diff, stagedPaths, options, token, { semanticEvidence, analyzerFindings, resolutions: [], scope });
-          log(`fresh blind model inference completed: reason=${freshReason}; evidence=${evidenceState}`);
+          freshReason = replayDecision.reason;
+          rawReview = await runCodexReview(diff, stagedPaths, options, token, { semanticEvidence, analyzerFindings, coverageGaps: sarif.coverageGaps, resolutions: [], scope });
+          if (rawReview.executionMeta.inference === 'fresh') {
+            reviewRunId = crypto.randomUUID();
+            log(`fresh blind model inference completed: reason=${freshReason}; evidence=${evidenceState}`);
+          } else {
+            log('deterministic review completed without model inference');
+          }
         }
 
+        const inference = resultReplay ? 'replay' : reviewRunId ? 'fresh' : 'none';
         const executionMeta = {
           ...(rawReview.executionMeta || {}),
           reviewSubjectKey,
           reviewRunId,
-          executionMode: resultReplay ? 'replay' : 'standard',
-          inference: resultReplay ? 'replay' : 'fresh',
+          executionMode: resultReplay ? 'replay' : reviewRunId ? 'standard' : 'deterministic',
+          inference,
           evidenceCacheHit,
           evidenceState,
           resultReplay,
           originReviewRunId,
-          judgmentContext: resultReplay ? 'replay' : 'blind',
+          judgmentContext: resultReplay ? 'replay' : reviewRunId ? 'blind' : 'none',
           replayStreak,
           maxConsecutiveReplays: replayWindow.maxConsecutiveReplays,
           replayAgeMs,
           maxReplayAgeMs: replayWindow.maxReplayAgeMs,
           nextReviewFresh: resultReplay && replayStreak >= replayWindow.maxConsecutiveReplays,
           freshReason,
+          sarifReports: sarif.statuses,
           judgmentCacheUsed: resultReplay,
           evidenceManifestDigest,
           scopeFingerprint: scope.fingerprint,
@@ -526,10 +535,14 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
     result.review = applyResolutionLedger(result.rawReview, findingLedger.list(repoRoot), result.options.language);
     result.review.scope = { present: result.scope.present, source: result.scope.source, phase: result.scope.phase, complexityBudget: result.scope.complexityBudget, goals: result.scope.goals, invariants: result.scope.invariants, nonGoals: result.scope.nonGoals, managedPaths: result.scope.managedPaths, fingerprint: result.scope.fingerprint };
     result.review.executionMeta = { ...(result.review.executionMeta || {}), ...result.rawReview.executionMeta };
+    const isCurrent = () => isCurrentReview(key, state.id);
     const currentUnstagedPathSet = await getUnstagedPathSet(repoRoot);
+    if (!isCurrent()) return;
     const dirtyOpenPathSet = getDirtyOpenPathSet(repoRoot);
-    const publishMeta = await publishDiagnostics(repoRoot, result.review, result.options, result.changedLineRanges, currentUnstagedPathSet, dirtyOpenPathSet, result.stagedChangeMetadata, result.binaryPathSet, result.submodulePathSet);
+    const publishMeta = await publishDiagnostics(repoRoot, result.review, result.options, result.changedLineRanges, currentUnstagedPathSet, dirtyOpenPathSet, result.stagedChangeMetadata, result.binaryPathSet, result.submodulePathSet, isCurrent);
+    if (!isCurrent()) return;
     const snapshotAfterPublish = await getRepositorySnapshot(repoRoot);
+    if (!isCurrent()) return;
     if (!snapshotsEqual(snapshotAfterPublish, result.snapshot)) {
       clearDiagnosticsForRepo(repoRoot, { markReportStale: true });
       log('review discarded after publish: HEAD or staged index changed');
@@ -540,7 +553,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
     let lineage;
     if (result.resultReplay) {
       lineage = result.rawReview.lineage || reviewLineage.latestForSubject(repoRoot, result.sessionKey, result.reviewSubjectKey)?.lineage || null;
-    } else {
+    } else if (result.reviewRunId) {
       lineage = await reviewLineage.record(repoRoot, {
         sessionKey: result.sessionKey,
         phase: result.scope.phase,
@@ -559,6 +572,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
         }
       });
     }
+    if (!isCurrent()) return;
     if (lineage) {
       result.review.lineage = lineage;
       result.review.stability = lineage.stability;
@@ -566,7 +580,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
     result.review.convergence = evaluateConvergence(result.review, lineage, result.scope);
     if (result.stagedPolicyChange) result.review.policyNotice = t('{0} is modified in the staged changes. This review still uses the policy from HEAD; the new policy takes effect after commit.', PROJECT_RULES_FILE);
 
-    if (!result.resultReplay) {
+    if (!result.resultReplay && result.reviewRunId) {
       result.rawReview.lineage = lineage;
       result.rawReview.stability = lineage?.stability;
       result.rawReview.convergence = evaluateConvergence(result.rawReview, lineage, result.scope);
@@ -590,7 +604,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
     };
     reviewSnapshotsByRepo.set(normalizeFsPath(repoRoot), result.snapshot);
     lastReviewsByRepo.set(normalizeFsPath(repoRoot), { repoRoot, rawReview: result.rawReview, review: result.review, options: result.options, snapshot: result.snapshot, stagedPaths: [...result.stagedChangeMetadata.keys()], diff: result.diff, evidenceKey: result.evidenceKey, reviewSubjectKey: result.reviewSubjectKey, reviewRunId: result.reviewRunId });
-    if (!result.resultReplay) {
+    if (!result.resultReplay && result.reviewRunId) {
       const receipt = createReviewReceipt(result.review, reviewInputMeta);
       reviewInputMeta.reviewCreatedAt = receipt.createdAt;
       try { await reviewReceiptStore.persist(repoRoot, receipt); }
@@ -598,6 +612,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
     } else {
       reviewInputMeta.reviewCreatedAt = new Date().toISOString();
     }
+    if (!isCurrent()) return;
     renderOutput(repoRoot, result.review, result.options, publishMeta, reviewInputMeta);
 
     if (result.resultReplay) {
@@ -609,6 +624,8 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
         `Codex Review Safe：本次重放最近结果（${meta.replayStreak || 0}/${meta.maxConsecutiveReplays || 2}），没有执行模型审查。${suffix}`
       );
       void vscode.window.showInformationMessage(message, viewReportAction).then(action => { if (action === viewReportAction) outputChannel.show(true); }, error => log(`replay notification failed: ${error?.message || error}`));
+    } else if (result.review.executionMeta.inference === 'none' && result.review.verdict === 'pass') {
+      vscode.window.showInformationMessage(uiText('Deterministic review finished. The model did not run.', '确定性审查已完成，本次未运行模型。'));
     } else if (result.review.lineage?.stability?.compared && result.review.lineage.stability.stable !== true) {
       const viewReportAction = t('View Report');
       const message = uiText(
@@ -651,7 +668,7 @@ async function reviewStaged(commandArgs = [], { forceFresh = false } = {}) {
         }, error => log(`warning notification failed: ${error?.message || error}`));
       }
     }
-    log(result.resultReplay ? 'review replay completed' : 'fresh review completed');
+    log(`review completed: inference=${result.review.executionMeta.inference}`);
   } finally { finishReview(key, state.id); }
 }
 
@@ -661,9 +678,12 @@ async function importSarifEvidence(commandArgs = []) {
   const repoRoot = repositoryInfo.root, key = normalizeFsPath(repoRoot);
   const picked = await vscode.window.showOpenDialog({ canSelectMany: false, defaultUri: vscode.Uri.file(repoRoot), filters: { SARIF: ['sarif','json'] }, openLabel: t('Select a SARIF file generated by your analyzer or CI') });
   if (!picked?.[0]) return;
-  const findings = importSarifFile(repoRoot, picked[0].fsPath);
-  importedSarifByRepo.set(key, findings);
-  vscode.window.showInformationMessage(t('SARIF evidence imported: {0} findings.', findings.length));
+  const report = importSarifFile(repoRoot, picked[0].fsPath, { report: true });
+  const snapshot = await getRepositorySnapshot(repoRoot);
+  const [{ status }] = selectSarifEvidence([report], snapshot).statuses;
+  importedSarifByRepo.set(key, report);
+  if (status === 'verified') vscode.window.showInformationMessage(t('SARIF evidence imported: {0} findings.', report.findings.length));
+  else vscode.window.showWarningMessage(uiText('SARIF report does not identify this staged snapshot. Review will show its status without using its findings.', 'SARIF 报告无法绑定当前暂存快照。审查会显示报告状态，其发现不会进入模型证据。'));
 }
 
 async function generateFixProposal(commandArgs = []) {
@@ -676,14 +696,35 @@ async function generateFixProposal(commandArgs = []) {
   const items = last.review.findings.map(finding => ({ label: `[${finding.severity.toUpperCase()}] ${finding.title}`, description: `${finding.file}:${finding.line} [${finding.side || 'new'}]`, finding }));
   const selected = await vscode.window.showQuickPick(items, { placeHolder: t('Select a finding to generate a fix proposal') }); if (!selected) return;
   const proposal = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Codex is generating a bounded fix proposal…'), cancellable: true }, async (_progress, token) => runCodexPatchProposal(last.diff,last.stagedPaths,last.options,selected.finding,token));
+  const previewTargets = new Map();
+  function targetState(file) {
+    const uri = safeFileUri(repoRoot, file);
+    const editor = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && normalizeFsPath(doc.uri.fsPath) === normalizeFsPath(uri.fsPath));
+    const disk = readPatchTargetState(repoRoot, file);
+    return { disk, editor, version: editor?.version };
+  }
+  const staleFix = () => Object.assign(new Error(uiText('The staged snapshot or a patch target changed. Generate a new preview.', '暂存快照或补丁目标已变化，请重新生成预览。')), { code: 'ESTALEFIX' });
+  for (const file of proposal.touchedPaths) {
+    const state = targetState(file);
+    if (state.editor?.isDirty) throw staleFix();
+    previewTargets.set(file, state);
+  }
+  async function verifyTarget(files) {
+    const snapshot = await getRepositorySnapshot(repoRoot);
+    if (!vscode.workspace.isTrusted || lastReviewsByRepo.get(key) !== last || !snapshotsEqual(snapshot, last.snapshot)) throw staleFix();
+    for (const file of files) {
+      const before = previewTargets.get(file), now = targetState(file);
+      if (!before || before.disk !== now.disk || now.editor?.isDirty ||
+        (before.editor && now.editor && (before.editor !== now.editor || before.version !== now.version))) throw staleFix();
+    }
+  }
+  await verifyTarget(proposal.touchedPaths);
   const document = await vscode.workspace.openTextDocument({ language: 'diff', content: proposal.patch });
   await vscode.window.showTextDocument(document, { preview: true });
   const applyAction=t('Apply Fix');
   const choice=await vscode.window.showWarningMessage(t('Previewed patch proposal touches {0}. Apply it to the working tree?', proposal.touchedPaths.join(', ')), { modal: true }, applyAction);
   if (choice !== applyAction) return;
-  const beforeApply=await getRepositorySnapshot(repoRoot);
-  if (!snapshotsEqual(beforeApply,last.snapshot)) { vscode.window.showWarningMessage(t('The reviewed staged snapshot changed. Generate the fix again from a current review.')); return; }
-  await applyValidatedPatch(repoRoot,proposal,last.stagedPaths);
+  await applyValidatedPatch(repoRoot,proposal,last.stagedPaths,undefined,verifyTarget);
   const reReview=t('Re-review');
   const next=await vscode.window.showInformationMessage(t('Patch applied to the working tree. Inspect it, stage the intended changes, then re-review.'),reReview);
   if(next===reReview) await vscode.commands.executeCommand('safeCodexReview.reviewStaged');
@@ -717,6 +758,8 @@ async function clearFindingResolutions(commandArgs = []) {
 }
 
 async function clearReview() {
+  for (const state of activeReviews.values()) { state.cancelSource.cancel(); state.cancelSource.dispose(); }
+  activeReviews.clear();
   diagnosticCollection.clear();
   diagnosticUrisByRepo.clear();
   reviewSnapshotsByRepo.clear();
@@ -724,7 +767,7 @@ async function clearReview() {
   importedSarifByRepo.clear();
   lastReviewsByRepo.clear();
   replayWindow?.clear();
-  try { await reviewReceiptStore?.clear(); await reviewCache?.clear(); }
+  try { await Promise.all([reviewReceiptStore?.clear(), reviewCache?.clear()]); }
   catch (error) { log(`review state cleanup unavailable: code=${error?.code || error?.name || 'ERROR'}`); }
   for (const timer of gitInvalidationTimers.values()) clearTimeout(timer);
   gitInvalidationTimers.clear();

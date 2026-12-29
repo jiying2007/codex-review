@@ -23,7 +23,7 @@ try {
 } finally {
   Module._load = originalLoad;
 }
-const { MAX_SARIF_BYTES, importSarifFile, loadSarifFiles } = quality;
+const { MAX_SARIF_BYTES, importSarifFile, loadSarifFiles, selectSarifEvidence, readPatchTargetState, applyValidatedPatch } = quality;
 
 function report(message = 'original finding') {
   return JSON.stringify({ version: '2.1.0', runs: [{
@@ -45,6 +45,56 @@ function fixture(t) {
   t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
   return { temporary, root, outside, file };
 }
+
+test('unreadable and stale reports cannot hide valid staged evidence from the same batch', t => {
+  const { root, file } = fixture(t);
+  const snapshot = { headOid: 'a'.repeat(40), indexFingerprint: 'b'.repeat(64) };
+  const bound = JSON.parse(report());
+  bound.runs[0].properties = { codexReviewSnapshot: snapshot };
+  bound.runs[0].tool.driver.version = '1.2.3';
+  fs.writeFileSync(file, JSON.stringify(bound));
+  const reports = loadSarifFiles(root, ['missing.sarif', 'report.sarif'], { reports: true });
+  const evidence = selectSarifEvidence(reports, snapshot);
+  assert.equal(evidence.findings.length, 1);
+  assert.deepEqual(evidence.coverageGaps, ['sarif:configured[1]:unreadable']);
+  assert.deepEqual(evidence.statuses[1].tools, ['fixture 1.2.3']);
+  assert.match(evidence.statuses[1].digest, /^[a-f0-9]{64}$/);
+  const stale = selectSarifEvidence(reports, { ...snapshot, indexFingerprint: 'c'.repeat(64) });
+  assert.equal(stale.findings.length, 0);
+  assert.equal(stale.statuses[1].status, 'snapshot_mismatch');
+  fs.writeFileSync(file, report());
+  const imported = selectSarifEvidence([importSarifFile(root, file, { report: true })], snapshot);
+  assert.equal(imported.findings.length, 0);
+  assert.deepEqual(imported.coverageGaps, []);
+  assert.equal(imported.statuses[0].status, 'snapshot_unbound');
+});
+
+test('patch target identity changes on same-length edits and when an absent target appears', t => {
+  const { root, file } = fixture(t);
+  const original = readPatchTargetState(root, 'report.sarif');
+  const times = fs.statSync(file);
+  fs.writeFileSync(file, report('modified finding'));
+  fs.utimesSync(file, times.atime, times.mtime);
+  assert.notEqual(readPatchTargetState(root, 'report.sarif'), original);
+  assert.equal(readPatchTargetState(root, 'new.txt'), null);
+  fs.writeFileSync(path.join(root, 'new.txt'), '');
+  assert.notEqual(readPatchTargetState(root, 'new.txt'), null);
+});
+
+test('an edit after git apply --check stops the working-tree write', async t => {
+  const { root } = fixture(t);
+  const file = path.join(root, 'app.js');
+  fs.writeFileSync(file, 'const original = 1;\n');
+  const preview = readPatchTargetState(root, 'app.js');
+  const proposal = { patch: 'diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-const original = 1;\n+const patched = 1;\n' };
+  let calls = 0;
+  await assert.rejects(applyValidatedPatch(root, proposal, ['app.js'], undefined, () => {
+    if (++calls === 2) fs.appendFileSync(file, 'const later = 2;\n');
+    if (readPatchTargetState(root, 'app.js') !== preview) throw new Error('stale target');
+  }), /stale target/);
+  assert.equal(calls, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'const original = 1;\nconst later = 2;\n');
+});
 
 // Inject changes at descriptor boundaries while retaining real files, stats,
 // reads and closes. No report bytes come from mocks or generated source code.

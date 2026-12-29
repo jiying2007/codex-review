@@ -90,7 +90,7 @@ assert.match(extensionSource,/createReviewCache/);
 assert.match(extensionSource,/createReplayWindow/);
 assert.match(extensionSource,/replayWindow\.tryReplay/);
 assert.match(extensionSource,/fresh blind model inference completed/);
-assert.match(extensionSource,/judgmentContext: resultReplay \? 'replay' : 'blind'/);
+assert.match(extensionSource,/judgmentContext: resultReplay \? 'replay' : reviewRunId \? 'blind' : 'none'/);
 assert.doesNotMatch(extensionSource,/independentReviewStaged/,'Independent Review user/runtime concept must be removed');
 assert.doesNotMatch(extensionSource,/forceReviewStaged/,'legacy force-review command must remain removed');
 assert.doesNotMatch(extensionSource,/suppressUnstableFindings/,'previous judgments must not suppress a fresh reviewer result');

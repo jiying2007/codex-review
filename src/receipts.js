@@ -8,7 +8,7 @@ const { reviewReceiptQualifiesForDelivery } = require('./codex-safe-core/judgmen
 
 const RECEIPT_STORAGE_KEY = 'safeCodexReview.receipts.v5';
 const MAX_RECEIPTS_PER_REPO = 50;
-function localSubject(receipt) { return receipt?.subject?.type === 'git-index' ? receipt.subject : null; }
+function localSubject(receipt) { return receipt?.subject?.type === 'git-index' && receipt.codexVersion !== 'not-run' ? receipt.subject : null; }
 function receiptIdentity(receipt) { return receipt ? `${receipt.reviewSubjectFingerprint}:${receipt.evidenceManifestDigest}` : ''; }
 function durableReceiptIdentity(receipt) {
   const subject=localSubject(receipt);
@@ -16,6 +16,7 @@ function durableReceiptIdentity(receipt) {
 }
 function monotonicReceipt(receipt, latest) {
   const validated=validateReviewReceipt(receipt);
+  if (!validated) return null;
   const latestMs=Date.parse(String(latest?.createdAt||''));
   const currentMs=Date.parse(String(validated.createdAt||''));
   if(!Number.isFinite(latestMs)||!Number.isFinite(currentMs)||currentMs>latestMs)return validated;

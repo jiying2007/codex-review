@@ -111,6 +111,7 @@ async function runCodexReview(diff, stagedPaths, options, token, extraEvidence={
   if(!semanticEvidence?.manifest)throw new Error('Semantic Review requires an immutable Evidence Manifest.');
   const plan=planStagedReview(diff,options);
   const {profile,chunkBudgetBytes,totalBudgetBytes,evidence,coverageGaps,preview,semanticGroups}=plan;
+  coverageGaps.push(...(extraEvidence.coverageGaps || []));
   const changedLineRanges=parseChangedLineRanges(diff),deadline=Date.now()+operationTimeout(options),tokenBudget=configuredTokenBudget(options,profile),usage={...usageShape()},models=new Set();
   const hypothesisBudget=tokenBudget>0?Math.max(1,Math.floor(tokenBudget*HYPOTHESIS_TOKEN_SHARE)):0;
   let estimatedTokens=0,resolvedVersion='not-run',modelHypothesisCount=0,processedChunks=0,retriedChunks=0;
@@ -236,7 +237,9 @@ async function runCodexReview(diff, stagedPaths, options, token, extraEvidence={
   for(const item of verificationResults) if(statusCounts[item.verificationStatus]!==undefined)statusCounts[item.verificationStatus]++;
   review.semanticVerification={hypotheses:uniqueHypotheses.length,rejectedHypotheses:rejectedHypotheses.length,verifierCalled,retriedChunks,statusCounts,evidenceManifestDigest:semanticEvidence.manifest.manifestDigest};
   review.executionMeta={
-    codexVersion:resolvedVersion,model:[...models].join(',')||options.model||'cli-default',reviewProfile:profile.name,
+    inference: processedChunks > 0 ? 'fresh' : 'none',
+    codexVersion:processedChunks > 0 && resolvedVersion === 'not-run' ? 'unknown' : resolvedVersion,
+    model:[...models].join(',')||options.model||'cli-default',reviewProfile:profile.name,
     providerMode:options.codexRuntime?.provider?.mode||'openai',providerEndpoint:options.codexRuntime?.provider?.baseUrl?new URL(options.codexRuntime.provider.baseUrl).host:'',
     requestTimeoutMs:options.codexRuntime?.timeouts?.requestMs||0,operationTimeoutMs:operationTimeout(options),
     contextBudgetBytes:evidence.budgetBytes,totalContextBudgetBytes:totalBudgetBytes,inputDiffBytes:evidence.inputDiffBytes,
