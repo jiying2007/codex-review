@@ -140,10 +140,10 @@ function createReviewLineageStore(globalState) {
       findings: currentFindings,
       executionProvenance: {
         mode: String(input.executionProvenance?.mode || 'standard'),
-        inference: String(input.executionProvenance?.inference || 'fresh'),
+        inference: String(input.executionProvenance?.inference || 'unknown'),
         evidenceCacheHit: input.executionProvenance?.evidenceCacheHit === true,
         resultReplay: input.executionProvenance?.resultReplay === true,
-        judgmentContext: String(input.executionProvenance?.judgmentContext || 'blind'),
+        judgmentContext: String(input.executionProvenance?.judgmentContext || 'unknown'),
         judgmentCacheUsed: input.executionProvenance?.judgmentCacheUsed === true
       }
     };

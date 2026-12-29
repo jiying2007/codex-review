@@ -37,7 +37,13 @@ function buildReviewReport(review, options, publishMeta, reviewInputMeta = {}) {
   if (reviewSubjectKey) lines.push(`ReviewSubjectKey: ${shortFingerprint(reviewSubjectKey)}`);
   if (reviewRunId) lines.push(`ReviewRunId: ${String(reviewRunId).slice(0, 18)}${meta.resultReplay || reviewInputMeta.resultReplay ? ' [result-replay]' : ' [fresh-run]'}`);
   const evidenceState = meta.evidenceState || reviewInputMeta.evidenceState || (meta.evidenceCacheHit || reviewInputMeta.evidenceCacheHit ? 'cache-hit' : 'fresh');
-  lines.push(`Execution provenance: mode=${meta.executionMode || reviewInputMeta.executionMode || 'standard'}, inference=${meta.inference || reviewInputMeta.inference || 'unknown'}, evidence=${evidenceState}, judgment=${meta.resultReplay || reviewInputMeta.resultReplay ? 'replay-only' : 'fresh'}, context=${meta.judgmentContext || reviewInputMeta.judgmentContext || 'unknown'}`);
+  const inference = meta.inference || reviewInputMeta.inference || 'unknown';
+  const judgment = { replay: 'replay-only', fresh: 'fresh', none: 'deterministic-only' }[inference] || 'unknown';
+  lines.push(`Execution provenance: mode=${meta.executionMode || reviewInputMeta.executionMode || 'standard'}, inference=${inference}, evidence=${evidenceState}, judgment=${judgment}, context=${meta.judgmentContext || reviewInputMeta.judgmentContext || 'unknown'}`);
+  for (const report of meta.sarifReports || []) {
+    const tools = report.tools.join(', ').replace(/[\r\n\u0000-\u001f]/g, ' ');
+    lines.push(`SARIF ${report.label}: ${report.status}${report.required ? ' [required]' : ''}${report.digest ? ` (${shortFingerprint(report.digest)})` : ''}${tools ? ` — ${tools}` : ''}`);
+  }
   if (meta.originReviewRunId || reviewInputMeta.originReviewRunId) lines.push(`Replay origin: ${String(meta.originReviewRunId || reviewInputMeta.originReviewRunId).slice(0, 18)}`);
   if (meta.evidenceManifestDigest || reviewInputMeta.evidenceManifestDigest) lines.push(`Evidence Manifest: ${shortFingerprint(meta.evidenceManifestDigest || reviewInputMeta.evidenceManifestDigest)}`);
   if (review.scope) {

@@ -6,6 +6,12 @@ Codex Review Safe 4.2 treats the staged Git index as an immutable review subject
 
 The only review target is the staged diff. Dependency context is acquired read-only from the same Git index snapshot (`git show :path`); unstaged working-tree content is never semantic evidence. Pre-generated SARIF remains data-only evidence and no analyzer command is executed.
 
+### SARIF snapshot binding
+
+Have the analyzer wrapper scan the staged sources, then set `runs[].properties.codexReviewSnapshot` on every SARIF run. The value contains `headOid` from `git rev-parse --verify HEAD` and `indexFingerprint`, the lowercase SHA-256 of the exact bytes emitted by `git ls-files --stage -z` with `LC_ALL=C`. Capture these values against the source being analyzed and discard the report if the snapshot changes during the scan. A commit-only SARIF provenance entry cannot identify a staged overlay. Reports without a matching binding are shown in the review report and their findings are excluded from model evidence. A missing, unreadable, or mismatched `sarifFiles` entry creates a coverage gap. Manual imports remain optional.
+
+Zero completed model chunks produce a deterministic-only report without a fresh run, replay entry, or Review Receipt. A fix preview binds its target files at preview time and checks their bytes, mode and open editor state again before applying the patch.
+
 The controller builds an Evidence Manifest containing bounded staged, dependency, symbol declaration/definition and analyzer evidence entries. Every entry has a stable evidence ID and content digest. The manifest digest participates in the ReviewKey.
 
 ## Symbol evidence

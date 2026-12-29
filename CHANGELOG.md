@@ -1,3 +1,10 @@
+## Unreleased
+
+- Keep reviews with zero model executions out of fresh-run convergence and Review Receipts.
+- Prevent cancelled or superseded reviews from publishing results. Recheck working-tree targets before applying fix previews.
+- Bind SARIF evidence to the staged snapshot. Regenerate configured reports with the documented snapshot fields to retain complete coverage.
+- Keep the exact Safe Core 4.18.17 pin. Preserve the immutable VSIX and standalone Marketplace release workflow.
+
 ## 4.8.21
 
 - Adopt immutable Safe Core 4.18.17 (`d5912e79a972406125d5f8b7196b2f25bcfca4b4`) and its verified runtime digest `5e460dce9164dd1d54e9cdcfdbab5d911dfd788d0633539a0b70900f3553e3d7`.
